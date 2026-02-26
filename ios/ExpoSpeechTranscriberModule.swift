@@ -157,10 +157,40 @@ public class ExpoSpeechTranscriberModule: Module {
         }
         recognitionRequest.shouldReportPartialResults = true
         
+        // Configure audio session for recording
+        let audioSession = AVAudioSession.sharedInstance()
+        do {
+            try audioSession.setCategory(
+                .playAndRecord,
+                mode: .measurement,
+                options: [.defaultToSpeaker, .allowBluetooth]
+            )
+            try audioSession.setActive(
+                true,
+                options: .notifyOthersOnDeactivation
+            )
+        } catch {
+            self.sendEvent(
+                "onTranscriptionError",
+                ["message": "Audio session error: \(error.localizedDescription)"]
+            )
+            return
+        }
+
         let inputNode = audioEngine.inputNode
         let recordingFormat = inputNode.outputFormat(forBus: 0)
+
+        // Validate format — 0 Hz means no mic (e.g. Simulator)
+        guard recordingFormat.sampleRate > 0 else {
+            self.sendEvent(
+                "onTranscriptionError",
+                ["message": "No microphone available (0 Hz sample rate). Speech practice requires a physical device."]
+            )
+            return
+        }
+
         inputNode.removeTap(onBus: 0)
-        
+
         inputNode.installTap(onBus: 0, bufferSize: 1024, format: recordingFormat) { buffer, when in
             recognitionRequest.append(buffer)
         }
